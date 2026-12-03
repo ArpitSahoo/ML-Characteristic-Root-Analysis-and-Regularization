@@ -1,0 +1,16 @@
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Data and outputs (too large for git)
+data/
+*.csv
+*.pt
