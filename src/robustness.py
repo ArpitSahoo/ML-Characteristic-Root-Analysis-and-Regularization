@@ -14,19 +14,23 @@ def add_noise(series, sigma, seed):
 
 def run_all_models(train, val, test, L, H, seed, lam=0.5):
     """Fit Linear, RRR and Root Purge on one setting and return test (MSE, MAE) for each."""
+
+    # Defining each of the train, validation and test windows
     X_tr, y_tr = make_windows(train, L, H)
     X_va, y_va = make_windows(val, L, H)
     X_te, y_te = make_windows(test, L, H)
-    out = {}
+    out = {} # Empty dictionary to store the results
 
     # Plain linear
-    W = fit_linear(X_tr, y_tr)
-    p = predict(X_te, W)
-    out["Linear"] = (mse(p, y_te), mae(p, y_te))
+    W = fit_linear(X_tr, y_tr) # Training a plain linear model on the training window
+    p = predict(X_te, W) 
+    out["Linear"] = (mse(p, y_te), mae(p, y_te)) # Compare the predictions with the truth 
 
     # RRR, rank chosen on validation (same grid as the main notebook)
-    Vt = output_directions(X_tr, W)
-    ranks = list(range(6, H + 1, 6))
+    Vt = output_directions(X_tr, W) # Find the models strongest output directions
+    ranks = list(range(6, H + 1, 6))  
+
+    # Compute the validation MSE for each rank and pick the best one
     val_mses = [mse(predict(X_va, reduce_rank(W, Vt, r)), y_va) for r in ranks]
     W_rrr = reduce_rank(W, Vt, ranks[int(np.argmin(val_mses))])
     p = predict(X_te, W_rrr)
