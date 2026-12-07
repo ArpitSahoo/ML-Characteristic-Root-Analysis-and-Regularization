@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 
-def load_csv(path):
+def load_csv(path) -> np.ndarray:
     """Load the dataset and return a (time, C) float array without the date column.
 
     Args:
@@ -13,7 +13,7 @@ def load_csv(path):
     """
     df = pd.read_csv(path)
     df = df.drop(columns=["date"])
-    return df.values.astype(np.float32)
+    return df.values.astype(np.float64)
 
 HOURS_PER_MONTH = 30 * 24   # 720
 
@@ -42,21 +42,19 @@ def split_and_scale_months(data, L):
 
     return (train - mean) / std, (val - mean) / std, (test - mean) / std
 
-def split_and_scale_ratio(data, L, train_frac=0.7, test_frac=0.2):
+def split_and_scale_ratio(data, L):
     """Split into train/val/test by fractions (70/10/20 %) and normalize with train statistics.
 
     Args:
         data: array of shape (T, C).
         L: lookback, how many past values the model sees (e.g. 720).
-        train_frac: fraction of rows used for training.
-        test_frac: fraction of rows used for testing (validation gets the rest).
 
     Return:
         train, val, test: normalized arrays; val and test start L rows early.
     """
     n = len(data)
-    num_train = int(n * train_frac)
-    num_test = int(n * test_frac)
+    num_train = int(n * 0.7)
+    num_test = int(n * 0.2)
 
     # val and test start L steps early so their first window has a full lookback
     train = data[:num_train]
