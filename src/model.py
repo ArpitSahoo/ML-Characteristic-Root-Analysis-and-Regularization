@@ -171,18 +171,3 @@ def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
                 best_val, best_W = val_mse, W_np
 
     return best_W, history
-
-def characteristic_roots(W):
-    """Characteristic roots of the one-step-ahead forecast (first column of W).
-
-    Args:
-        W: weight matrix, shape (L, H), rows ordered oldest -> newest input.
-
-    Returns:
-        roots: complex array of length L.
-    """
-
-    a = W[:, 0].astype(np.float64)
-    b = a + (1 - a.sum()) / len(a) # effective weights with the mean added back
-    coeffs = np.concatenate([[1.0], -b[::-1]])  # r^L - b_{L-1} r^{L-1} - ... - b_0
-    return np.roots(coeffs)
