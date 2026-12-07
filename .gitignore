@@ -11,6 +11,5 @@ venv/
 .ipynb_checkpoints/
 
 # Data and outputs (too large for git)
-data/
 *.csv
 *.pt
