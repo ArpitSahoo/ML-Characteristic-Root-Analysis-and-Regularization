@@ -2,14 +2,14 @@ import numpy as np
 import pandas as pd
 
 
-def load_etth1(path="data/ETTh1.csv"):
-    """Load ETTh1 and return a (time, 7) float array without the date column.
+def load_csv(path):
+    """Load the dataset and return a (time, C) float array without the date column.
 
     Args:
-        path: path to the ETTh1 csv file.
+        path: path to the dataset csv file.
 
     Return:
-        data: array of shape (T, 7), one row per hour, one column per variable.
+        data: array of shape (T, C), one row per time step, one column per variable.
     """
     df = pd.read_csv(path)
     df = df.drop(columns=["date"])
@@ -17,7 +17,7 @@ def load_etth1(path="data/ETTh1.csv"):
 
 HOURS_PER_MONTH = 30 * 24   # 720
 
-def split_and_scale(data, L):
+def split_and_scale_months(data, L):
     """Split ETTh1 into train/val/test (12/4/4 months) and normalize with train statistics.
 
     Args:
@@ -35,6 +35,33 @@ def split_and_scale(data, L):
     train = data[: 12 * m]
     val = data[12 * m - L : 16 * m]
     test = data[16 * m - L : 20 * m]
+
+    # per-column statistics from train only, so no information leaks from val/test
+    mean = train.mean(axis=0)
+    std = train.std(axis=0)
+
+    return (train - mean) / std, (val - mean) / std, (test - mean) / std
+
+def split_and_scale_ratio(data, L, train_frac=0.7, test_frac=0.2):
+    """Split into train/val/test by fractions (70/10/20 %) and normalize with train statistics.
+
+    Args:
+        data: array of shape (T, C).
+        L: lookback, how many past values the model sees (e.g. 720).
+        train_frac: fraction of rows used for training.
+        test_frac: fraction of rows used for testing (validation gets the rest).
+
+    Return:
+        train, val, test: normalized arrays; val and test start L rows early.
+    """
+    n = len(data)
+    num_train = int(n * train_frac)
+    num_test = int(n * test_frac)
+
+    # val and test start L steps early so their first window has a full lookback
+    train = data[:num_train]
+    val = data[num_train - L : n - num_test]
+    test = data[n - num_test - L :]
 
     # per-column statistics from train only, so no information leaks from val/test
     mean = train.mean(axis=0)
