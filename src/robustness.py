@@ -15,7 +15,7 @@ def add_noise(series, sigma, seed):
 def run_all_models(train, val, test, L, H, seed, lam=0.5):
     """Fit Linear, RRR and Root Purge on one setting and return test (MSE, MAE) for each."""
 
-    # Defining each of the train, validation and test windows
+    # Cut train, validation and test into windows
     X_tr, y_tr = make_windows(train, L, H)
     X_va, y_va = make_windows(val, L, H)
     X_te, y_te = make_windows(test, L, H)
