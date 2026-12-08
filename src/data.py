@@ -80,12 +80,10 @@ def make_windows(series, L, H):
         Y: array of shape (N * C, H), the future windows (all channels stacked).
         N = T - L - H + 1 windows per channel
     """
-    X, Y = [], []
+    # all windows of length L + H at once, shape (N, C, L + H)
+    windows = np.lib.stride_tricks.sliding_window_view(series, L + H, axis=0)
 
-    for c in range(series.shape[1]):
-        col = series[:, c]
-        for i in range(len(col) - L - H + 1):
-            X.append(col[i : i + L])
-            Y.append(col[i + L : i + L + H])
+    # channel-major order (all windows of channel 0, then channel 1, ...), shape (N * C, L + H)
+    windows = windows.transpose(1, 0, 2).reshape(-1, L + H)
 
-    return np.array(X), np.array(Y)
+    return windows[:, :L], windows[:, L:]
