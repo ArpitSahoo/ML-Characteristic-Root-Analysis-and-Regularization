@@ -12,8 +12,15 @@ def add_noise(series, sigma, seed):
     return series + rng.normal(0, sigma, series.shape).astype(series.dtype) 
 
 
-def run_all_models(train, val, test, L, H, seed, lam=0.5):
-    """Fit Linear, RRR and Root Purge on one setting and return test (MSE, MAE) for each."""
+def run_all_models(train, val, test, L, H, seeds, lam=0.5):
+    """Fit Linear, RRR and Root Purge on one setting and return test (MSE, MAE) for each seed.
+
+    Linear and RRR are closed form (the same for every seed), so they are fitted once.
+    Root Purge is trained once per seed.
+
+    Returns:
+        list with one dict per seed: {"Linear": (mse, mae), "RRR": (mse, mae), "Root Purge": (mse, mae)}.
+    """
 
     # Cut train, validation and test into windows
     X_tr, y_tr = make_windows(train, L, H)
@@ -23,12 +30,12 @@ def run_all_models(train, val, test, L, H, seed, lam=0.5):
 
     # Plain linear
     W = fit_linear(X_tr, y_tr) # Training a plain linear model on the training window
-    p = predict(X_te, W) 
-    out["Linear"] = (mse(p, y_te), mae(p, y_te)) # Compare the predictions with the truth 
+    p = predict(X_te, W)
+    out["Linear"] = (mse(p, y_te), mae(p, y_te)) # Compare the predictions with the truth
 
     # RRR, rank chosen on validation (same grid as the main notebook)
     Vt = output_directions(X_tr, W) # Find the models strongest output directions
-    ranks = list(range(6, H + 1, 6))  
+    ranks = list(range(6, H + 1, 6))
 
     # Compute the validation MSE for each rank and pick the best one
     val_mses = [mse(predict(X_va, reduce_rank(W, Vt, r)), y_va) for r in ranks]
@@ -36,8 +43,10 @@ def run_all_models(train, val, test, L, H, seed, lam=0.5):
     p = predict(X_te, W_rrr)
     out["RRR"] = (mse(p, y_te), mae(p, y_te))
 
-    # Root Purge with a fixed lambda (0.5 was best in the main notebook)
-    W_rp, _ = fit_root_purge(X_tr, y_tr, X_va, y_va, lam, seed=seed)
-    p = predict(X_te, W_rp)
-    out["Root Purge"] = (mse(p, y_te), mae(p, y_te))
-    return out
+    # Root Purge with a fixed lambda (0.5 was best in the main notebook), one run per seed
+    results = []
+    for seed in seeds:
+        W_rp, _ = fit_root_purge(X_tr, y_tr, X_va, y_va, lam, seed=seed)
+        p = predict(X_te, W_rp)
+        results.append({**out, "Root Purge": (mse(p, y_te), mae(p, y_te))})
+    return results
