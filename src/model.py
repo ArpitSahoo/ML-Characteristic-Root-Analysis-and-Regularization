@@ -143,6 +143,11 @@ def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
     W = torch.empty(L, H).uniform_(-bound, bound).requires_grad_(True)
     opt = torch.optim.Adam([W], lr=lr)
 
+    # validation windows in the same normalized space, float32 
+    val_mean = X_val.mean(axis=1, keepdims=True)
+    Xv = torch.tensor(X_val - val_mean, dtype=torch.float32)
+    yv = torch.tensor(y_val - val_mean, dtype=torch.float32)
+
     # training loop, keep the best W on the validation set
     best_val, best_W, history = np.inf, None, [] # keep track of the best validation loss and corresponding weights
     for step in range(1, steps + 1):
@@ -164,10 +169,11 @@ def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
 
         # check validation, keep the best W
         if step % val_every == 0:
-            W_np = W.detach().numpy().copy()
-            val_mse = np.mean((predict(X_val, W_np) - y_val) ** 2)
+            # same as mse(predict(X_val, W), y_val): the window mean cancels in (pred - y)
+            with torch.no_grad():
+                val_mse = ((Xv @ W - yv) ** 2).mean().item()
             history.append((step, val_mse))
             if val_mse <= best_val:
-                best_val, best_W = val_mse, W_np
+                best_val, best_W = val_mse, W.detach().numpy().copy()
 
     return best_W, history
