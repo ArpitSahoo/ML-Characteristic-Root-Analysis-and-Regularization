@@ -1,0 +1,132 @@
+"""Small 1D CNN forecaster (task B).
+
+Book: Géron, Hands-On Machine Learning with Scikit-Learn and PyTorch, ch. 13,
+"Using 1D convolutional layers to process sequences" (strided Conv1d shortens the
+sequence) and "Forecasting Several Time Steps Ahead" (predict all H values at once).
+Early stopping with patience: ch. 4, "Early Stopping".
+"""
+import copy
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+
+class SmallCNN(nn.Module):
+    """Channel-independent 1D CNN: one input window of length L -> H future values.
+
+    Blocks of Conv1d(stride 2) + ReLU halve the sequence each time
+    (720 -> 360 -> 180 -> 90), then one linear layer maps all features to H outputs.
+
+    Args:
+        L: lookback window length.
+        H: forecast horizon.
+        channels: number of filters (kernels) in each conv layer.
+        kernel: kernel size, larger than the stride (2) so no time step is skipped.
+        n_blocks: number of conv blocks.
+        norm: instance normalization (subtract the window mean, add it back at the end).
+    """
+
+    def __init__(self, L, H, channels=32, kernel=5, n_blocks=3, norm=True):
+        super().__init__()
+        self.norm = norm
+        layers, in_ch = [], 1
+        for _ in range(n_blocks):
+            layers += [nn.Conv1d(in_ch, channels, kernel_size=kernel, stride=2,
+                                 padding=kernel // 2),
+                       nn.ReLU()]
+            in_ch = channels
+        self.convs = nn.Sequential(*layers)
+        with torch.no_grad():  # length after the conv blocks, e.g. 90 for L=720
+            n_features = self.convs(torch.zeros(1, 1, L)).numel()
+        self.head = nn.Linear(n_features, H)
+
+    def forward(self, x):
+        # x: (batch, L)
+        if self.norm:
+            mean = x.mean(dim=1, keepdim=True)
+            x = x - mean
+        z = self.convs(x.unsqueeze(1))      # (batch, 1, L) -> (batch, channels, L / 2**n_blocks)
+        out = self.head(z.flatten(1))       # (batch, H)
+        if self.norm:
+            out = out + mean
+        return out
+
+
+def predict_cnn(model, X, batch_size=4096):
+    """Forecasts for windows X, shape (N, L) -> (N, H), as a numpy array."""
+    device = next(model.parameters()).device
+    model.eval()
+    preds = []
+    with torch.no_grad():
+        for i in range(0, len(X), batch_size):
+            xb = torch.as_tensor(X[i:i + batch_size], dtype=torch.float32, device=device)
+            preds.append(model(xb).cpu().numpy())
+    return np.concatenate(preds)
+
+
+def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blocks=3,
+            norm=True, steps=5000, batch_size=256, val_every=100, patience=10,
+            max_val=20000):
+    """Train SmallCNN with Adam and early stopping on the validation MSE.
+
+    Args:
+        X, y: training windows, shapes (N, L) and (N, H), all channels stacked.
+        X_val, y_val: validation windows.
+        seed: seeds the weights, the mini-batches and the validation subset.
+        lr, kernel, channels, n_blocks, norm: model and optimizer settings.
+        steps: maximum number of training steps.
+        val_every: check validation every this many steps.
+        patience: stop after this many checks without a new best validation MSE
+            (None = always run all steps, used for the no-early-stopping ablation).
+        max_val: validate on a fixed random subset of at most this many windows.
+
+    Returns:
+        model: SmallCNN with the best validation weights loaded.
+        history: list of (step, validation MSE).
+        last_state: weights at the last step that was run.
+    """
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.manual_seed(seed)
+    gen = torch.Generator().manual_seed(seed)
+
+    L, H = X.shape[1], y.shape[1]
+    model = SmallCNN(L, H, channels=channels, kernel=kernel, n_blocks=n_blocks,
+                     norm=norm).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    loss_fn = nn.MSELoss()
+
+    # training data stays on the CPU, each mini-batch is moved to the device
+    Xt = torch.as_tensor(X, dtype=torch.float32)
+    yt = torch.as_tensor(y, dtype=torch.float32)
+
+    # fixed validation subset (Weather has hundreds of thousands of windows)
+    if len(X_val) > max_val:
+        idx = np.random.default_rng(seed).choice(len(X_val), max_val, replace=False)
+        X_val, y_val = X_val[idx], y_val[idx]
+
+    best_val, best_state, history, checks_since_best = np.inf, None, [], 0
+    for step in range(1, steps + 1):
+        model.train()
+        batch = torch.randint(0, len(Xt), (batch_size,), generator=gen)
+        xb, yb = Xt[batch].to(device), yt[batch].to(device)
+
+        loss = loss_fn(model(xb), yb)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+
+        if step % val_every == 0:
+            val_mse = float(np.mean((predict_cnn(model, X_val) - y_val) ** 2))
+            history.append((step, val_mse))
+            if val_mse < best_val:
+                best_val, checks_since_best = val_mse, 0
+                best_state = copy.deepcopy(model.state_dict())
+            else:
+                checks_since_best += 1
+                if patience is not None and checks_since_best >= patience:   # book: stop once it stays above the minimum
+                    break
+
+    last_state = copy.deepcopy(model.state_dict())
+    model.load_state_dict(best_state)   # book: roll back to the best weights
+    return model, history, last_state
