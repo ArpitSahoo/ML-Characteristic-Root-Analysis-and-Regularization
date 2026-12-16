@@ -53,6 +53,26 @@ class SmallCNN(nn.Module):
         return out
 
 
+def make_windows_f32(series, L, H):
+    """Same windows and order as make_windows (channel-major), but float32 and built
+    one channel at a time, so Weather (21 channels) needs about half the memory.
+
+    Args:
+        series: array of shape (T, C).
+    Returns:
+        X: (n * C, L) and y: (n * C, H), float32, with n = T - L - H + 1.
+    """
+    T, C = series.shape
+    n = T - L - H + 1
+    X = np.empty((n * C, L), dtype=np.float32)
+    y = np.empty((n * C, H), dtype=np.float32)
+    for c in range(C):
+        w = np.lib.stride_tricks.sliding_window_view(series[:, c], L + H)   # a view, no copy
+        X[c * n:(c + 1) * n] = w[:, :L]
+        y[c * n:(c + 1) * n] = w[:, L:]
+    return X, y
+
+
 def predict_cnn(model, X, batch_size=4096):
     """Forecasts for windows X, shape (N, L) -> (N, H), as a numpy array."""
     device = next(model.parameters()).device
@@ -96,9 +116,8 @@ def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blo
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     loss_fn = nn.MSELoss()
 
-    # training data stays on the CPU, each mini-batch is moved to the device
-    Xt = torch.as_tensor(X, dtype=torch.float32)
-    yt = torch.as_tensor(y, dtype=torch.float32)
+    # training windows stay as they are (no full copy, Weather is large);
+    # each mini-batch is converted to float32 and moved to the device
 
     # fixed validation subset (Weather has hundreds of thousands of windows)
     if len(X_val) > max_val:
@@ -108,8 +127,9 @@ def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blo
     best_val, best_state, history, checks_since_best = np.inf, None, [], 0
     for step in range(1, steps + 1):
         model.train()
-        batch = torch.randint(0, len(Xt), (batch_size,), generator=gen)
-        xb, yb = Xt[batch].to(device), yt[batch].to(device)
+        batch = torch.randint(0, len(X), (batch_size,), generator=gen).numpy()
+        xb = torch.as_tensor(X[batch], dtype=torch.float32, device=device)
+        yb = torch.as_tensor(y[batch], dtype=torch.float32, device=device)
 
         loss = loss_fn(model(xb), yb)
         opt.zero_grad()
