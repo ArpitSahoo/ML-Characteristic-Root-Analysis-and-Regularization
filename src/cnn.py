@@ -4,12 +4,22 @@ Book: Géron, Hands-On Machine Learning with Scikit-Learn and PyTorch, ch. 13,
 "Using 1D convolutional layers to process sequences" (strided Conv1d shortens the
 sequence) and "Forecasting Several Time Steps Ahead" (predict all H values at once).
 Early stopping with patience: ch. 4, "Early Stopping".
+WaveNet-style variant (ablation): ch. 13, "WaveNet" (causal, dilated Conv1d, kernel 2).
 """
 import copy
 
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+
+
+class CausalConv1d(nn.Conv1d):
+    """Conv1d that pads only on the left, so an output never sees later time steps (book, ch. 13)."""
+
+    def forward(self, X):
+        padding = (self.kernel_size[0] - 1) * self.dilation[0]
+        return super().forward(F.pad(X, (padding, 0)))
 
 
 class SmallCNN(nn.Module):
@@ -25,20 +35,31 @@ class SmallCNN(nn.Module):
         kernel: kernel size, larger than the stride (2) so no time step is skipped.
         n_blocks: number of conv blocks.
         norm: instance normalization (subtract the window mean, add it back at the end).
+        dilated: WaveNet-style ablation instead of strided blocks: causal Conv1d layers with
+            kernel 2 and dilation 1, 2, 4, ..., 512 (receptive field 1024 >= L), and the
+            linear layer reads the features of the last time step. kernel and n_blocks are ignored.
     """
 
-    def __init__(self, L, H, channels=32, kernel=5, n_blocks=3, norm=True):
+    def __init__(self, L, H, channels=32, kernel=5, n_blocks=3, norm=True, dilated=False):
         super().__init__()
-        self.norm = norm
+        self.norm, self.dilated = norm, dilated
         layers, in_ch = [], 1
-        for _ in range(n_blocks):
-            layers += [nn.Conv1d(in_ch, channels, kernel_size=kernel, stride=2,
-                                 padding=kernel // 2),
-                       nn.ReLU()]
-            in_ch = channels
+        if dilated:
+            for d in [2 ** i for i in range(10)]:          # 1, 2, 4, ..., 512
+                layers += [CausalConv1d(in_ch, channels, kernel_size=2, dilation=d), nn.ReLU()]
+                in_ch = channels
+        else:
+            for _ in range(n_blocks):
+                layers += [nn.Conv1d(in_ch, channels, kernel_size=kernel, stride=2,
+                                     padding=kernel // 2),
+                           nn.ReLU()]
+                in_ch = channels
         self.convs = nn.Sequential(*layers)
-        with torch.no_grad():  # length after the conv blocks, e.g. 90 for L=720
-            n_features = self.convs(torch.zeros(1, 1, L)).numel()
+        if dilated:
+            n_features = channels                           # features of the last time step
+        else:
+            with torch.no_grad():  # length after the conv blocks, e.g. 90 for L=720
+                n_features = self.convs(torch.zeros(1, 1, L)).numel()
         self.head = nn.Linear(n_features, H)
 
     def forward(self, x):
@@ -47,7 +68,8 @@ class SmallCNN(nn.Module):
             mean = x.mean(dim=1, keepdim=True)
             x = x - mean
         z = self.convs(x.unsqueeze(1))      # (batch, 1, L) -> (batch, channels, L / 2**n_blocks)
-        out = self.head(z.flatten(1))       # (batch, H)
+        z = z[:, :, -1] if self.dilated else z.flatten(1)
+        out = self.head(z)                  # (batch, H)
         if self.norm:
             out = out + mean
         return out
@@ -86,7 +108,7 @@ def predict_cnn(model, X, batch_size=4096):
 
 
 def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blocks=3,
-            norm=True, steps=5000, batch_size=256, val_every=100, patience=10,
+            norm=True, dilated=False, steps=5000, batch_size=256, val_every=100, patience=10,
             max_val=20000):
     """Train SmallCNN with Adam and early stopping on the validation MSE.
 
@@ -94,7 +116,7 @@ def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blo
         X, y: training windows, shapes (N, L) and (N, H), all channels stacked.
         X_val, y_val: validation windows.
         seed: seeds the weights, the mini-batches and the validation subset.
-        lr, kernel, channels, n_blocks, norm: model and optimizer settings.
+        lr, kernel, channels, n_blocks, norm, dilated: model and optimizer settings.
         steps: maximum number of training steps.
         val_every: check validation every this many steps.
         patience: stop after this many checks without a new best validation MSE
@@ -112,7 +134,7 @@ def fit_cnn(X, y, X_val, y_val, seed=2021, lr=1e-3, kernel=5, channels=32, n_blo
 
     L, H = X.shape[1], y.shape[1]
     model = SmallCNN(L, H, channels=channels, kernel=kernel, n_blocks=n_blocks,
-                     norm=norm).to(device)
+                     norm=norm, dilated=dilated).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     loss_fn = nn.MSELoss()
 
