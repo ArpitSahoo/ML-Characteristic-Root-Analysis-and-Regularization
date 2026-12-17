@@ -110,7 +110,7 @@ def place_residual(res, L, generator=None):
 
 
 def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
-                   val_every=50, seed=2021): #
+                   val_every=50, seed=2021, return_last=False): #
     """Train a linear forecaster with the Root Purge loss (Eq. 3 in the paper), time domain.
     This code is inspired by the https://github.com/Wangzzzzzzzz/RootPurge with some modifications 
     for this use case and to make it more readable.
@@ -176,4 +176,6 @@ def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
             if val_mse <= best_val:
                 best_val, best_W = val_mse, W.detach().numpy().copy()
 
+    if return_last:
+        return best_W, history, W.detach().numpy().copy()
     return best_W, history
