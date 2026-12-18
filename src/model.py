@@ -116,7 +116,7 @@ def fit_root_purge(X, y, X_val, y_val, lam, steps=5000, lr=5e-4, batch_size=128,
     for this use case and to make it more readable.
 
     Args:
-        X, y: training windows, shapes (N, L) and (N, H).
+        X, y: training windows, shapes (N, L) and (N, H).   
         X_val, y_val: validation windows, used to pick the best W during training.
         lam: lambda, weight of the purge term (0 = plain linear model trained with Adam).
 
