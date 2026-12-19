@@ -17,8 +17,14 @@ a 1D CNN and an ensemble of the linear model and the CNN.
 
 From the repository root:
 
+Mac, Linux, or Windows with Git Bash/WSL:
 ```
 bash scripts/run_all.sh
+```
+
+Windows PowerShell:
+```
+powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1
 ```
 
 The script:
