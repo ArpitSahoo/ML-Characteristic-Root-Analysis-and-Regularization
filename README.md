@@ -37,7 +37,7 @@ kernel and run all cells.
 | Dataset | Source |
 |---|---|
 | ETTh1 | [ETDataset](https://github.com/zhouhaoyi/ETDataset) |
-| Weather | [Autoformer](https://github.com/thuml/Autoformer) (Hugging Face mirror: AutonLab/Timeseries-PILE) |
+| Weather | [Autoformer](https://github.com/thuml/Autoformer) |
 
 The data is not tracked by git. `run_all.sh` downloads it.
 
