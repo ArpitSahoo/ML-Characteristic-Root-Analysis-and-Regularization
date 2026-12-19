@@ -13,3 +13,4 @@ venv/
 # Data and outputs (too large for git)
 *.csv
 *.pt
+data/
